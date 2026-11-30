@@ -45,12 +45,27 @@ final class AppUpdates {
             return new JSONObject(new String(buffer.toByteArray(),StandardCharsets.UTF_8));
         }finally{c.disconnect();}
     }
+    static boolean canInstallNow(Context c){
+        if(PaymentActivity.hasPending()||PhoneInspection.active!=null||CampLookup.active!=null)return false;
+        if(PreflightService.nearExecution(c,SiteClock.now(c)))return false;
+        for(int slot=0;slot<=PhoneRuns.LIMIT;slot++){
+            LocalStore store=new LocalStore(c,slot);
+            if(PreflightService.alive(slot))return false;
+            if(!store.active())continue;
+            if(store.uncertain()||!AlarmReceiver.permitted(c))return false;
+            try{
+                Plan plan=store.load("run");
+                if(store.stage().equals("WAITING")&&plan.trigger>SiteClock.now(c))continue;
+                if(store.stage().equals("WATCHING")&&plan.watch()&&store.watchDueElapsed()-android.os.SystemClock.elapsedRealtime()>300000L)continue;
+            }catch(Exception ignored){}
+            return false;
+        }
+        return true;
+    }
     void check(boolean manual){
         if(destroyed||!foreground||download.working)return;
-        if(PhoneRuns.anyActive(activity)){
-            if(manual)new AlertDialog.Builder(activity).setMessage("예약·대기 작업을 마친 뒤 업데이트를 확인하세요. 진행 중인 작업은 중단하지 않습니다.").setPositiveButton("확인",null).show();
-            return;
-        }
+        if(download.installPending){download.install();return;}
+        if(!manual&&!canInstallNow(activity))return;
         if(dialog!=null&&dialog.isShowing())return;
         if(running){manualPending|=manual;return;}
         running=true;
@@ -62,11 +77,16 @@ final class AppUpdates {
                 running=false;boolean requested=manual||manualPending;manualPending=false;
                 if(destroyed||activity.isFinishing()||activity.isDestroyed())return;
                 if(result!=null)preferences(activity).edit().putInt("minimum",result.optInt("minSupportedVersionCode",0)).putLong("checked",System.currentTimeMillis()).apply();
-                if(!foreground||PhoneRuns.anyActive(activity))return;
+                if(!foreground)return;
                 boolean newer=result!=null&&result.optInt("versionCode")>BuildConfig.VERSION_CODE;
                 boolean required=newer&&result.optInt("minSupportedVersionCode",0)>BuildConfig.VERSION_CODE;
                 android.content.SharedPreferences prefs=preferences(activity);
                 if(!requested&&(!newer||!required&&prefs.getInt("laterCode",0)==result.optInt("versionCode")&&System.currentTimeMillis()<prefs.getLong("laterUntil",0)))return;
+                if(newer&&PhoneRuns.anyActive(activity)&&(requested||canInstallNow(activity))){
+                    defer(result);
+                    download.start(result);
+                    return;
+                }
                 String message=result==null?"업데이트 정보를 확인하지 못했습니다. 네트워크를 확인하고 다시 시도하세요.":!newer?"최신 앱입니다 ("+BuildConfig.VERSION_NAME+").":required?"예약 방식 호환성 변경으로 "+result.optString("versionName")+" 업데이트가 필요합니다. 새 실제 예약 실행만 제한하며 진행 중인 예약·조회·저장 정보는 유지합니다.":"새 앱 "+result.optString("versionName")+"이 있습니다. "+("design".equals(result.optString("changeType"))?"디자인 변경으로 기존 기능은 계속 사용할 수 있습니다.":"선택 업데이트이며 기존 앱을 계속 사용할 수 있습니다.")+" 나중에를 누르면 이 버전 안내를 24시간 미룹니다.";
                 AlertDialog.Builder builder=new AlertDialog.Builder(activity).setTitle(required?"필수 호환성 업데이트":"앱 업데이트").setMessage(message);
                 if(newer&&!required)builder.setNegativeButton("나중에",(d,w)->defer(result));

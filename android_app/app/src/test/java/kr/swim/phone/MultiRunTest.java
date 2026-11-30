@@ -55,6 +55,24 @@ public class MultiRunTest {
   assertEquals("CHECK_REQUIRED",new LocalStore(c,1).stage());assertTrue(new LocalStore(c,2).active());
   assertEquals(3,PhoneRuns.allocate(c,false,"new"));
  }
+ @Test public void updateRestoresOnlyUnsubmittedWaitingWork()throws Exception{
+  Plan future=plan();future.trigger=SiteClock.now(c)+3600000;
+  LocalStore first=new LocalStore(c,1),second=new LocalStore(c,2);
+  first.save("run",future);first.state("WAITING","예약 대기",true);
+  assertTrue(AppUpdates.canInstallNow(c));
+  Plan watch=plan();watch.mode="watch";second.save("run",watch);
+  long due=android.os.SystemClock.elapsedRealtime()+600000;
+  second.watchDueElapsed(due);second.state("WATCHING","감시 대기",true);
+  assertTrue(AppUpdates.canInstallNow(c));
+  new RecoveryReceiver().onReceive(c,new Intent(Intent.ACTION_MY_PACKAGE_REPLACED));
+  assertTrue(first.active());assertEquals("WATCHING",second.stage());assertEquals(due,second.watchDueElapsed());
+  first.markSubmitted();assertFalse(AppUpdates.canInstallNow(c));
+  new RecoveryReceiver().onReceive(c,new Intent(Intent.ACTION_MY_PACKAGE_REPLACED));
+  assertFalse(first.active());assertEquals("CHECK_REQUIRED",first.stage());
+  second.state("PREPARING","실행 중",true);assertFalse(AppUpdates.canInstallNow(c));
+  future.trigger=SiteClock.now(c)+60000;second.save("run",future);second.state("WAITING","오픈 임박",true);
+  assertFalse(AppUpdates.canInstallNow(c));
+ }
  @Test public void alarmsAndRecoveryAreIndependentAndFutureWaitingAllowsCalendar()throws Exception{
   Plan p=Plan.sample();p.trigger=System.currentTimeMillis()+3600000;PlanScheduler.start(c,p,false);PlanScheduler.start(c,p,false);
   assertNotEquals(AlarmReceiver.pending(c,1),AlarmReceiver.pending(c,2));

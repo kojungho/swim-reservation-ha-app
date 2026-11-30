@@ -23,6 +23,7 @@ public final class PaymentActivity extends Activity {
     private FrameLayout frame;
     private CampPhoneEngine engine;
 
+    static boolean hasPending(){return !sessions.isEmpty();}
     static String register(CampPhoneEngine engine){
         String id=UUID.randomUUID().toString();
         sessions.put(id,engine);
