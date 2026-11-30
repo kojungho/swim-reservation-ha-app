@@ -27,16 +27,29 @@ public final class PaymentActivity extends Activity {
     static String register(CampPhoneEngine engine){
         String id=UUID.randomUUID().toString();
         sessions.put(id,engine);
-        if(!presentPending())notifyWaiting(engine,id);
+        if(!presentPending()){
+            notifyWaiting(engine,id);
+            Context context=engine.context;
+            if(sessions.size()==1 && unlocked(context) && android.provider.Settings.canDrawOverlays(context)){
+                try{
+                    context.startActivity(intent(context,id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                }catch(android.content.ActivityNotFoundException|SecurityException ignored){
+                    // The payment notification keeps the existing checkout accessible.
+                }
+            }
+        }
         return id;
     }
     static void mainResumed(MainActivity activity){foreground=activity;presentPending();}
     static void mainPaused(MainActivity activity){if(foreground==activity)foreground=null;}
+    private static boolean unlocked(Context context){
+        return context.getSystemService(android.os.PowerManager.class).isInteractive()
+            && !context.getSystemService(android.app.KeyguardManager.class).isKeyguardLocked();
+    }
     static boolean presentPending(){
         MainActivity activity=foreground;
         if(activity==null||activity.isFinishing()||!activity.hasWindowFocus()
-            ||!activity.getSystemService(android.os.PowerManager.class).isInteractive()
-            ||activity.getSystemService(android.app.KeyguardManager.class).isKeyguardLocked())return false;
+            ||!unlocked(activity))return false;
         for(String id:sessions.keySet()){
             if(opened.add(id)){
                 activity.startActivity(intent(activity,id));
