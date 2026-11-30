@@ -1,9 +1,9 @@
 {
   "packageId": "kr.swim.phone",
-  "versionCode": 41,
-  "versionName": "0.4.35",
+  "versionCode": 42,
+  "versionName": "0.4.36",
   "minSupportedVersionCode": 5,
   "changeType": "fix",
-  "apkUrl": "https://github.com/kojungho/swim-reservation-ha-app/releases/download/phone-v0.4.35/swim-phone-0.4.35.apk",
-  "sha256": "5b8440f70531c37b42b7e8f1130b6abe55a2f33f94793648504661a04aa138be"
+  "apkUrl": "https://github.com/kojungho/swim-reservation-ha-app/releases/download/phone-v0.4.36/swim-phone-0.4.36.apk",
+  "sha256": "60ce72feeb092432a0c3cc02eec2d5f9455aea3bac466d0596af993d40983e79"
 }
