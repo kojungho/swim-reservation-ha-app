@@ -26,6 +26,7 @@ public final class MainActivity extends Activity {
     private String pendingMapExport;
     private volatile long lookupRequest=0;
     private volatile boolean confirmationPending=false;
+    private volatile boolean paymentDisplayReminderSeen;
     private volatile String pendingPlanId="";
     private LocalStore store;private PhoneRepository repository;
     private final Handler main=new Handler(Looper.getMainLooper());
@@ -35,7 +36,7 @@ public final class MainActivity extends Activity {
     }
     @SuppressLint({"SetJavaScriptEnabled","AddJavascriptInterface"})
     @Override public void onCreate(Bundle state){
-        super.onCreate(state);receiveNotificationIntent(getIntent());pendingMapExport=state==null?null:state.getString("pendingMapExport");store=new LocalStore(this);repository=new PhoneRepository(this);updates=new AppUpdates(this);
+        super.onCreate(state);paymentDisplayReminderSeen=state!=null&&state.getBoolean("paymentDisplayReminderSeen");receiveNotificationIntent(getIntent());pendingMapExport=state==null?null:state.getString("pendingMapExport");store=new LocalStore(this);repository=new PhoneRepository(this);updates=new AppUpdates(this);
         android.widget.FrameLayout root=new android.widget.FrameLayout(this);screen=new WebView(this);root.addView(screen,new android.widget.FrameLayout.LayoutParams(-1,-1));setContentView(root);
         root.setOnApplyWindowInsetsListener((v,insets)->{if(Build.VERSION.SDK_INT>=30){android.graphics.Insets b=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.ime());v.setPadding(b.left,b.top,b.right,b.bottom);}else v.setPadding(insets.getSystemWindowInsetLeft(),insets.getSystemWindowInsetTop(),insets.getSystemWindowInsetRight(),insets.getSystemWindowInsetBottom());return insets.consumeSystemWindowInsets();});
         WebSettings settings=screen.getSettings();settings.setJavaScriptEnabled(true);settings.setDomStorageEnabled(false);settings.setAllowFileAccess(false);settings.setAllowContentAccess(false);settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
@@ -104,9 +105,7 @@ public final class MainActivity extends Activity {
                 case "acknowledge":main.post(()->{if(PhoneRuns.anyActive(this)){message("작업을 먼저 중지해 주세요.");return;}new AlertDialog.Builder(this).setTitle("공식 예약 내역을 확인했나요?").setMessage("예약을 취소하는 버튼이 아닙니다. 실제 내역을 확인한 경우에만 제출 잠금을 해제하세요.").setNegativeButton("취소",null).setPositiveButton("내역 확인 완료",(d,w)->PhoneRuns.acknowledge(this)).show();});result="확인 요청";break;
                 case "batterySettings":main.post(()->safeSettings(()->DeviceSettings.openBatterySettings(this)));result="시스템 설정 열기 요청";break;
                 case "batteryRequest":main.post(this::batteryRequest);result="배터리 허용 상태 확인";break;
-                case "paymentDisplaySettings":
-                    main.post(()->safeSettings(()->startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName())))));
-                    result="결제창 표시 권한 설정";break;
+                case "remindPaymentDisplay":main.post(this::remindPaymentDisplay);result="";break;
                 case "notifications":main.post(()->safeSettings(()->{if(Build.VERSION.SDK_INT>=33)requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},1);else startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName()));}));result="알림 권한 요청";break;
                 case "alarmSettings":main.post(()->safeSettings(()->{if(Build.VERSION.SDK_INT>=31)startActivity(new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,Uri.parse("package:"+getPackageName())));else message("별도 알람 권한이 필요 없는 기기입니다.");}));result="알람 설정 요청";break;
                 case "openReservation":{String url=SiteLinks.reservation(data.getString("date"));main.post(()->open(Uri.parse(url)));result="공식 예약 페이지 열기";break;}
@@ -122,7 +121,7 @@ public final class MainActivity extends Activity {
         android.os.PowerManager power=getSystemService(android.os.PowerManager.class);
         JSONObject editor=repository.load(),run=store.loadDocument("run");
         repository.bindLegacyRun();PhoneRuns.reconcile(this);
-        return PhoneRuns.snapshot(this).put("paymentDisplayAllowed",Settings.canDrawOverlays(this)).put("haDisplay",HaDisplay.status(this)).put("lookupRequest",lookupRequest).put("confirmationPending",confirmationPending).put("pendingPlanId",pendingPlanId)
+        return PhoneRuns.snapshot(this).put("paymentDisplayAllowed",Settings.canDrawOverlays(this)).put("paymentDisplayReminderSeen",paymentDisplayReminderSeen).put("haDisplay",HaDisplay.status(this)).put("lookupRequest",lookupRequest).put("confirmationPending",confirmationPending).put("pendingPlanId",pendingPlanId)
             .put("notifications",getSystemService(NotificationManager.class).areNotificationsEnabled()).put("battery",power.isIgnoringBatteryOptimizations(getPackageName())).put("alarm",AlarmReceiver.permitted(this)).put("availability",new LocalStore(this,6).availability()).put("inspectBusy",PhoneInspection.alive(6)).put("catalog",new JSONArray(RoomCatalog.NAMES)).put("clock",SiteClock.state(this)).put("clockResult",store.loadDocument("clock-result")).put("monthly",store.loadDocument("monthly-result")).put("lookup",store.loadDocument("lookup-result")).put("draftClearedAt",editor.optLong("draftClearedAt")).put("clearedDraft",editor.optJSONObject("clearedDraft"));
     }
     private void refreshRuntime(){if(screen!=null&&!isFinishing()&&!isDestroyed())screen.evaluateJavascript("window.refreshPhoneRuntime?.()",null);}
@@ -172,6 +171,16 @@ public final class MainActivity extends Activity {
         if(getSystemService(android.os.PowerManager.class).isIgnoringBatteryOptimizations(getPackageName())){new AlertDialog.Builder(this).setTitle("배터리 예외가 이미 허용돼 있습니다").setMessage("추가 요청은 필요 없습니다. 제조사별 절전 제한은 시스템 설정에서 확인하세요.").setNegativeButton("닫기",null).setPositiveButton("배터리 설정 열기",(d,w)->safeSettings(()->DeviceSettings.openBatterySettings(this))).show();return;}
         new AlertDialog.Builder(this).setTitle("배터리 예외 허용 요청").setMessage("잠금·절전 중 예약 실행을 위한 예외입니다. 다음 시스템 창에서 직접 허용해 주세요.").setNegativeButton("취소",null).setPositiveButton("허용 요청",(d,w)->safeSettings(()->startActivity(DeviceSettings.batteryRequest(this)))).show();
     }
+    private void remindPaymentDisplay(){
+        if(paymentDisplayReminderSeen||isFinishing()||isDestroyed()||!hasWindowFocus()
+            ||confirmationPending||PaymentActivity.hasPending()||Settings.canDrawOverlays(this))return;
+        paymentDisplayReminderSeen=true;
+        new AlertDialog.Builder(this).setTitle("다른 앱 사용 중에도 결제창을 열까요?")
+            .setMessage("‘다른 앱 위에 표시’를 허용하면 결제가 준비될 때 화면이 자동으로 열립니다. 나중에 선택하면 결제 알림으로 알려드립니다.")
+            .setNegativeButton("나중에",null)
+            .setPositiveButton("권한 설정",(d,w)->safeSettings(()->startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName())))))
+            .show();
+    }
     private void safeSettings(Runnable action){try{action.run();}catch(Exception e){message("설정 화면을 열지 못했습니다. 시스템 앱 정보에서 직접 확인해 주세요.");}}
     private void open(Uri uri){try{startActivity(new Intent(Intent.ACTION_VIEW,uri));}catch(Exception e){message("브라우저를 열지 못했습니다.");}}
     private void message(String text){if(!isFinishing()&&screen!=null)screen.evaluateJavascript("window.showFloatingMessage?.("+JSONObject.quote(text)+",{error:true})",null);}
@@ -185,7 +194,7 @@ public final class MainActivity extends Activity {
         new MapPhotos(this).registeredFile(id);
         return new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("image/jpeg").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"swim-map-"+id+".jpg");
     }
-    @Override protected void onSaveInstanceState(Bundle state){state.putString("pendingMapExport",pendingMapExport);super.onSaveInstanceState(state);}
+    @Override protected void onSaveInstanceState(Bundle state){state.putBoolean("paymentDisplayReminderSeen",paymentDisplayReminderSeen);state.putString("pendingMapExport",pendingMapExport);super.onSaveInstanceState(state);}
     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);
         if(request==46){
             String id=pendingMapExport;pendingMapExport=null;
