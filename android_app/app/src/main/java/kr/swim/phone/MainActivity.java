@@ -97,7 +97,7 @@ public final class MainActivity extends Activity {
                 case "profileDelete":result=repository.delete("profiles",data.getString("id"));break;
                 case "planPut":result=repository.put("plans",data);break;
                 case "planDelete":result=repository.delete("plans",data.getString("id"));break;
-                case "run":{AppUpdates.requireSupported(this);if(confirmationPending)throw new IllegalStateException("시작 확인을 먼저 마쳐 주세요.");String id=data.optString("planId");Plan plan=id.isEmpty()?PhoneRepository.plan(data,true):repository.registeredPlan(id);pendingPlanId=id;confirmationPending=true;main.post(()->confirmRun(plan,id));result="폰 실행 확인 창을 확인하세요.";break;}
+                case "run":{AppUpdates.requireSupported(this);if(confirmationPending)throw new IllegalStateException("시작 확인을 먼저 마쳐 주세요.");String id=data.optString("planId");Plan plan=id.isEmpty()?PhoneRepository.plan(data,true):repository.registeredPlan(id);pendingPlanId=id;confirmationPending=true;boolean startSaved=data.optBoolean("armSaved")&&!id.isEmpty()&&plan.manualCard&&plan.trigger>SiteClock.now(this);main.post(()->{if(startSaved){try{startPlan(plan,false,id);}finally{confirmationPending=false;pendingPlanId="";refreshRuntime();}}else confirmRun(plan,id);});result="폰 실행 확인 창을 확인하세요.";break;}
                 case "inspect":{if(confirmationPending)throw new IllegalStateException("시작 확인을 먼저 마쳐 주세요.");Plan plan=PhoneRepository.plan(data,false);plan.validate(true);main.post(()->startPlan(plan,true));result="객실 조회를 요청했습니다. 실제 상태는 로그에서 확인하세요.";break;}
                 case "demo":main.post(()->{PhoneEngine.demoScenario="camp";startPlan(Plan.sample(),false);});result="새 사이트 모의 테스트 시작 요청";break;
                 case "stop":{String id=data.optString("planId");main.post(()->{try{if(id.isEmpty())PlanScheduler.stop(this);else PlanScheduler.stopPlan(this,id);}catch(Exception e){message(e.getMessage());}finally{refreshRuntime();}});result="중지 요청";break;}
@@ -135,20 +135,21 @@ public final class MainActivity extends Activity {
         });},"booking-quote").start();
         refreshRuntime();
     }
-    private void showPendingReview(PhoneRuns.PendingReview review){
+    private void showPendingReview(PhoneRuns.PendingReview review,Plan plan,boolean lookup,String id){
         AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("이전 예약 결과 확인")
             .setMessage(review.stay+"\n\n"+(review.active?"이전 작업이 진행 중입니다. 작업을 중지한 뒤 공식 예약 내역을 확인해 주세요.":"공식 예약 내역에서 이전 신청이 취소됐거나 예약이 없는지 확인해 주세요. 결제 대기 중인 주문도 확인하세요."))
             .setNeutralButton("예약 내역 조회",(d,w)->{lookupRequest=SystemClock.elapsedRealtimeNanos();refreshRuntime();})
             .setNegativeButton("닫기",null);
-        if(!review.active)dialog.setPositiveButton("취소·예약 없음 확인",(d,w)->{
+        if(!review.active)dialog.setPositiveButton("예약 없음 · 계속 진행",(d,w)->{
             boolean cleared=review.clearAfterReview(this);
-            android.widget.Toast.makeText(this,cleared?"이전 예약 확인을 마쳤습니다. 예약 하기를 다시 누르세요.":"작업 상태가 변경됐습니다. 예약 내역을 다시 확인하세요.",android.widget.Toast.LENGTH_LONG).show();
+            if(cleared)startPlan(plan,lookup,id);
+            else message("작업 상태가 변경됐습니다. 예약 내역을 다시 확인하세요.");
             refreshRuntime();
         });
         dialog.show();
     }
     private void startPlan(Plan plan,boolean lookup){startPlan(plan,lookup,"");}
-    private void startPlan(Plan plan,boolean lookup,String id){try{if(!lookup&&!plan.demo()&&!executionPermissions(plan))return;PlanScheduler.start(this,plan,lookup,id);}catch(PhoneRuns.PendingReview review){showPendingReview(review);}catch(Exception e){message(e.getMessage()==null?"실행 시작 실패":e.getMessage());}finally{refreshRuntime();}}
+    private void startPlan(Plan plan,boolean lookup,String id){try{if(!lookup&&!plan.demo()&&!executionPermissions(plan))return;PlanScheduler.start(this,plan,lookup,id);}catch(PhoneRuns.PendingReview review){showPendingReview(review,plan,lookup,id);}catch(Exception e){message(e.getMessage()==null?"실행 시작 실패":e.getMessage());}finally{refreshRuntime();}}
     private boolean executionPermissions(Plan plan){
         if(plan.demo())return true;
         ReservationService.channel(this);

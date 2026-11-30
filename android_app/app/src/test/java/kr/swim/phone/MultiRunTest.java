@@ -34,6 +34,19 @@ public class MultiRunTest {
   for(int n:new int[]{1,3,4,5}){assertFalse(engines.get(n).canceled);assertTrue(new LocalStore(c,n).active());}
   JSONArray runs=PhoneRuns.snapshot(c).getJSONArray("runs");assertEquals(5,runs.length());
  }
+ @Test public void unrelatedStartWithFiveStoppedSubmissionsKeepsOverlapGuard()throws Exception{
+  for(int slot=1;slot<=5;slot++){
+   Plan old=plan();old.phone="0101234000"+slot;
+   LocalStore store=new LocalStore(c,slot);store.save("run",old);store.markSubmitted();store.state("CHECK_REQUIRED","미확인",false);
+  }
+  Plan next=plan();PlanScheduler.start(c,next,false);
+  assertTrue(new LocalStore(c,1).active());
+  Plan original=plan();original.phone="01012340001";
+  PhoneRuns.PendingReview review=assertThrows(PhoneRuns.PendingReview.class,()->PhoneRuns.guardUncertain(c,original));
+  assertFalse(review.active);assertTrue(review.clearAfterReview(c));
+  PhoneRuns.guardUncertain(c,original);
+  assertTrue(new LocalStore(c,1).active());assertTrue(new LocalStore(c,2).uncertain());
+ }
  @Test public void submissionMarkerAndStoppedStateArePerSchedule()throws Exception{
   start(1,"one");start(2,"two");engines.get(1).events.beforeFinal();assertTrue(new LocalStore(c,1).uncertain());assertFalse(new LocalStore(c,2).uncertain());
   try{engines.get(1).events.beforeFinal();fail("duplicate final accepted");}catch(IllegalStateException expected){}

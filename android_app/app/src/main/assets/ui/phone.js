@@ -100,7 +100,7 @@ function updatePlanControls(){
  const stages={WAITING:"예약 대기 중",WATCHING:"취소 자리 감시 중",STARTING:"시작 준비 중",PREPARING:"예약 진행 중",SUBMITTING:"최종 제출 중",SUCCESS:"예약 신청 완료",NO_ROOM:"예약 가능 객실 없음",PARTIAL:"일부 완료 · 내역 확인 필요",FAILED:"실행 실패 · 로그 확인",CHECK_REQUIRED:"예약 결과 확인 필요",STOPPED:"정지됨",INSPECTED:"조회 완료"};
  for(const card of document.querySelectorAll('#executionPlanList [data-plan-id]')){
   const record=state.runs?.find(r=>r.planId===card.dataset.planId)||{planId:state.runPlanId,active:state.active,lookup:state.runLookup,uncertain:state.uncertain,stage:state.stage,message:state.message,trigger:state.runTrigger};const own=record.planId===card.dataset.planId&&!record.lookup,active=!!record.active&&own,confirming=pending&&state.pendingPlanId===card.dataset.planId;
-  card.querySelector('[data-plan-action=start]').disabled=active||busy||pending||state.legacyUnbound||own&&(record.uncertain||['SUCCESS','PARTIAL'].includes(record.stage));
+  card.querySelector('[data-plan-action=start]').disabled=active||busy||pending||state.legacyUnbound||own&&['SUCCESS','PARTIAL'].includes(record.stage);
   card.querySelector('[data-plan-action=stop]').disabled=!active;
   card.querySelector('[data-plan-action=delete]').disabled=active||confirming;
   const label=card.querySelector('[data-plan-status]'),text=confirming?'시작 확인 중':own?(stages[record.stage]||(active?'예약 진행 중':'정지 상태')):'저장됨 · 시작을 누르면 대기';
@@ -123,7 +123,7 @@ function renderPlans(){
   card.append(node('p',entry.plan.trigger?'실행 예정 '+phoneRunTime(entry.plan.trigger):'실행 예정: 시작 확인 후 바로 실행','phone-plan-time'));
   const status=node('p');status.dataset.planStatus='';status.setAttribute('role','status');status.setAttribute('aria-live','polite');card.append(status);
   const buttons=node("div",undefined,"phone-plan-actions");
-  const start=makeButton("시작",()=>{if(nativeState.confirmationPending)throw Error('시작 확인을 먼저 마쳐 주세요.');if(entry.plan.trigger&&entry.plan.trigger<=currentSiteTime())throw Error("실행 시각이 지났습니다. 불러온 뒤 시각을 변경하거나 즉시 실행하세요.");api("run",{planId:entry.id});poll();});start.dataset.planAction='start';
+  const start=makeButton("시작",()=>{if(nativeState.confirmationPending)throw Error('시작 확인을 먼저 마쳐 주세요.');if(entry.plan.trigger&&entry.plan.trigger<=currentSiteTime())throw Error("실행 시각이 지났습니다. 불러온 뒤 시각을 변경하거나 즉시 실행하세요.");api("run",{planId:entry.id,armSaved:entry.plan.manualCard===true});poll();});start.dataset.planAction='start';
   const load=makeButton("불러오기",()=>{loadPlan(entry.plan);$("planName").value=entry.title;editingPlan=entry.id;$("planEditNotice").hidden=false;$("addPlanButton").textContent="수정 저장";updatePlanControls();window.scrollTo({top:0,behavior:"smooth"});});
   const stop=makeButton("중지",()=>{api("stop",{planId:entry.id});poll();});stop.dataset.planAction='stop';
   const remove=makeButton("삭제",()=>{if(nativeState.runs?.some(r=>r.active&&r.planId===entry.id)||nativeState.active&&nativeState.runPlanId===entry.id)throw Error('진행 중인 일정을 먼저 중지하세요.');if(confirm("저장된 일정을 삭제할까요?")){vault=api("planDelete",{id:entry.id});renderPlans();}},"danger");remove.dataset.planAction='delete';

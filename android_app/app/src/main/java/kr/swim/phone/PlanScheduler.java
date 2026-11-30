@@ -22,9 +22,9 @@ final class PlanScheduler {
         plan.validate(lookup);ReservationService.channel(c);
         requireReady(c,plan,lookup);
         if(lookup)store.availability(plan,java.util.Set.of(),false,true);
-        if(!lookup&&!plan.demo()&&store.uncertain())throw new IllegalStateException("이전 최종 제출 결과를 공식 예약 내역에서 먼저 확인해 주세요.");
         if(!planId.isEmpty()&&!new PhoneRepository(c).registeredPlan(planId).json().toString().equals(plan.json().toString()))throw new IllegalStateException("일정이 변경됐습니다. 다시 시작해 주세요.");
         PhoneRuns.archive(c,slot);
+        PhoneRuns.preservePending(store);
         store.saveDocument("run",plan.json().put("_planId",planId).put("_lookup",lookup));store.watchDueElapsed(0);
         c.getSystemService(NotificationManager.class).cancel(20+slot); // Clear the previous result, not an execution notification.
         try {
